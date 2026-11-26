@@ -1,0 +1,690 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Recap Hours Planner</title>
+<style>
+/* Layout idea: one quiet column in the iOS system style. One big number answers "how long do I work today",
+   three tiles answer free time, pay and driving, and at most one question card sits on top when the app needs a number. */
+:root{
+  --bg:#f2f2f7; --card:#ffffff; --ink:#1c1c1e; --muted:#6e6e73; --line:#e5e5ea; --fill:#eeeef1;
+  --accent:#007aff; --accent-soft:rgba(0,122,255,.26); --on-accent:#ffffff;
+  --warn:#b25000; --warn-fill:#ff9500; --warn-bg:#fff1dc; --crit:#d70015; --crit-bg:#ffe6e4; --good:#248a3d;
+  --font:-apple-system,BlinkMacSystemFont,"SF Pro Text","Helvetica Neue",system-ui,sans-serif;
+  --font-round:ui-rounded,"SF Pro Rounded",-apple-system,BlinkMacSystemFont,"Helvetica Neue",system-ui,sans-serif;
+  color-scheme:light;
+}
+@media (prefers-color-scheme:dark){
+  :root:not([data-theme="light"]){
+    --bg:#000000; --card:#1c1c1e; --ink:#ffffff; --muted:#98989f; --line:#38383a; --fill:#2c2c2e;
+    --accent:#0a84ff; --accent-soft:rgba(10,132,255,.34); --on-accent:#ffffff;
+    --warn:#ff9f0a; --warn-fill:#ff9f0a; --warn-bg:#3a2a0a; --crit:#ff453a; --crit-bg:#3d1614; --good:#30d158;
+    color-scheme:dark;
+  }
+}
+:root[data-theme="dark"]{
+  --bg:#000000; --card:#1c1c1e; --ink:#ffffff; --muted:#98989f; --line:#38383a; --fill:#2c2c2e;
+  --accent:#0a84ff; --accent-soft:rgba(10,132,255,.34); --on-accent:#ffffff;
+  --warn:#ff9f0a; --warn-fill:#ff9f0a; --warn-bg:#3a2a0a; --crit:#ff453a; --crit-bg:#3d1614; --good:#30d158;
+  color-scheme:dark;
+}
+*{box-sizing:border-box}
+[hidden]{display:none !important}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font-family:var(--font);font-size:17px;line-height:1.35;
+  -webkit-font-smoothing:antialiased;-webkit-text-size-adjust:100%;font-variant-numeric:tabular-nums}
+main{max-width:460px;margin:0 auto;padding:22px 16px 36px;display:flex;flex-direction:column;gap:12px}
+p,h1,h2{margin:0}
+h1{font-size:34px;font-weight:700;letter-spacing:-.02em;line-height:1.1}
+h2{font-size:17px;font-weight:600}
+.top{display:flex;align-items:flex-end;justify-content:space-between;padding:0 4px 6px}
+.date{font-size:13px;font-weight:600;color:var(--muted);text-transform:uppercase;letter-spacing:.03em}
+.icon-btn{width:38px;height:38px;border-radius:50%;border:0;background:var(--fill);color:var(--accent);
+  display:grid;place-items:center;cursor:pointer;padding:0}
+.card{background:var(--card);border-radius:20px;padding:18px}
+.cap{font-size:13px;font-weight:500;color:var(--muted)}
+.sub{font-size:14px;color:var(--muted)}
+
+.hero{text-align:center;padding:30px 18px;display:flex;flex-direction:column;align-items:center;gap:6px}
+.hero .cap{font-size:15px}
+.big{font-family:var(--font-round);font-weight:700;font-size:84px;line-height:1;letter-spacing:-.03em}
+.big small,.val small{font-size:.42em;font-weight:600;color:var(--muted);letter-spacing:0;margin:0 .22em 0 .04em}
+.big small:last-child,.val small:last-child{margin-right:0}
+.note{font-size:14px;font-weight:600;margin-top:10px;padding:5px 12px;border-radius:999px;background:var(--fill);color:var(--muted);
+  transition:background-color .3s,color .3s}
+.note[data-level="warn"]{color:var(--warn);background:var(--warn-bg)}
+.note[data-level="crit"]{color:var(--crit);background:var(--crit-bg)}
+
+.tiles{display:grid;grid-template-columns:repeat(3,1fr);gap:12px}
+.tile{padding:14px 12px;display:flex;flex-direction:column;gap:4px;min-width:0}
+.val{font-family:var(--font-round);font-size:24px;font-weight:700;letter-spacing:-.01em;white-space:nowrap}
+.val small{font-size:.6em}
+
+.head{display:flex;justify-content:space-between;align-items:baseline;gap:12px;margin-bottom:14px}
+.head .right{font-family:var(--font-round);font-weight:600;font-size:17px;color:var(--muted)}
+.track{display:flex;height:10px;border-radius:5px;background:var(--fill);overflow:hidden;margin-bottom:10px}
+.track i{display:block;height:100%;width:0;transition:width .6s cubic-bezier(.2,.8,.2,1)}
+#c-used{background:var(--muted);opacity:.55}
+#c-today{background:var(--accent)}
+
+.bars{display:grid;grid-template-columns:repeat(7,1fr);gap:10px;align-items:end;margin-bottom:12px}
+.col{display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.col b{font-size:12px;font-weight:500;color:var(--muted)}
+.col i{display:block;width:100%;max-width:26px;height:4px;border-radius:7px;background:var(--accent-soft);
+  transition:height .6s cubic-bezier(.2,.8,.2,1),background-color .3s}
+.col span{font-size:13px;font-weight:600;color:var(--muted)}
+.col.is-today i{background:var(--accent)}
+.col.is-today span{color:var(--ink)}
+.col.is-short i{background:var(--warn-fill)}
+
+.ask{display:flex;flex-direction:column;gap:14px}
+.ask h2{font-size:22px;font-weight:700;letter-spacing:-.01em}
+.ask .sub{margin-top:-10px;font-size:15px}
+.fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.fields .span{grid-column:1 / -1}
+.fields p.span{font-size:15px;color:var(--muted);margin-top:6px}
+.fields select.span{font-size:19px}
+.lrow{display:flex;align-items:center;justify-content:space-between;gap:10px;min-height:54px;border-bottom:1px solid var(--line)}
+.lrow .name{flex:1 1 auto;min-width:0}
+.lrow .name small{display:block;font-size:13px;color:var(--muted)}
+.lrow .picks{display:flex;gap:6px;flex:none}
+.lrow select{width:auto;border-radius:10px;font-size:17px;padding:8px 10px;color:var(--accent);transition:color .3s,opacity .12s}
+.lrow.is-sample select{color:var(--muted)}
+.lrow.is-before{opacity:.45}
+#log-rows{margin:-6px 0 10px}
+.srow .switch{-webkit-appearance:none;appearance:none;width:51px;height:31px;border-radius:16px;background:var(--fill);position:relative;
+  padding:0;margin:0;cursor:pointer;flex:none}
+.srow .switch::after{content:"";position:absolute;top:2px;left:2px;width:27px;height:27px;border-radius:50%;background:#fff;
+  box-shadow:0 1px 3px rgba(0,0,0,.3);transition:transform .15s}
+.srow .switch:checked{background:var(--good)}
+.srow .switch:checked::after{transform:translateX(20px)}
+select{-webkit-appearance:none;appearance:none;width:100%;border:0;border-radius:14px;background:var(--fill);color:var(--ink);
+  font-family:var(--font-round);font-size:24px;font-weight:700;padding:14px 16px;text-align:center;text-align-last:center;cursor:pointer}
+button{font-family:var(--font);font-size:17px;cursor:pointer}
+.primary{border:0;border-radius:14px;background:var(--accent);color:var(--on-accent);font-weight:600;padding:15px;width:100%;
+  transition:transform .12s,opacity .12s}
+.primary:active{transform:scale(.98);opacity:.85}
+.icon-btn{transition:transform .12s}
+.icon-btn:active{transform:scale(.92)}
+select{transition:opacity .12s}
+select:active{opacity:.6}
+.link{border:0;background:none;color:var(--accent);padding:4px;align-self:center}
+.link.strong{font-weight:600}
+button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+
+footer{padding:8px 4px 0;display:flex;flex-direction:column;gap:2px;text-align:center}
+footer p{font-size:13px;color:var(--muted)}
+
+.scrim{position:fixed;inset:0;background:rgba(0,0,0,.4);display:flex;align-items:flex-end;justify-content:center;z-index:10}
+.sheet{background:var(--bg);width:100%;max-width:460px;max-height:92%;overflow-y:auto;border-radius:22px 22px 0 0;padding:10px 16px 28px}
+.grab{width:38px;height:5px;border-radius:3px;background:var(--line);margin:0 auto 8px}
+.sheet-head{display:flex;justify-content:space-between;align-items:center;padding:6px 4px 10px}
+.sheet-head h2{font-size:20px;font-weight:700}
+.group-label{font-size:13px;color:var(--muted);text-transform:uppercase;letter-spacing:.03em;padding:14px 16px 6px}
+.group{background:var(--card);border-radius:14px;overflow:hidden}
+.srow{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:0 16px;min-height:48px;border-bottom:1px solid var(--line)}
+.group > :last-child{border-bottom:0}
+.srow label{flex:1 1 auto}
+.srow .field{display:flex;align-items:center;gap:6px;color:var(--muted);flex:none}
+.srow input{font:inherit;color:var(--ink);background:none;border:0;border-radius:6px;width:74px;text-align:right;padding:8px 2px;
+  font-variant-numeric:tabular-nums}
+.rowbtn{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;color:var(--accent);
+  padding:0 16px;min-height:48px}
+@media (max-width:370px){ .big{font-size:70px} .val{font-size:21px} .tiles{gap:8px} }
+/* Motion: cards rise in once on load, numbers and bars ease to new values, the sheet slides up. */
+@keyframes rise{from{opacity:.55;transform:translateY(10px)}to{opacity:1;transform:none}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes slide{from{transform:translateY(100%)}to{transform:none}}
+main > *{animation:rise .5s cubic-bezier(.2,.8,.2,1) both}
+main > :nth-child(2){animation-delay:.04s} main > :nth-child(3){animation-delay:.08s} main > :nth-child(4){animation-delay:.12s}
+main > :nth-child(5){animation-delay:.16s} main > :nth-child(6){animation-delay:.2s} main > :nth-child(7){animation-delay:.24s}
+main > :nth-child(n+8){animation-delay:.28s}
+.scrim{animation:fade .2s both}
+.sheet{animation:slide .34s cubic-bezier(.2,.8,.2,1) both}
+@media (prefers-reduced-motion:reduce){ *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important} }
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div>
+      <p class="date" id="date">Today</p>
+      <h1>Today</h1>
+    </div>
+    <button type="button" class="icon-btn" id="gear" aria-label="Settings">
+      <svg width="20" height="20" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+        <path d="M3 6h7M14 6h3M3 14h3M10 14h7"/><circle cx="12" cy="6" r="2"/><circle cx="8" cy="14" r="2"/>
+      </svg>
+    </button>
+  </header>
+
+  <section class="card ask" id="ask" hidden aria-labelledby="ask-title">
+    <h2 id="ask-title"></h2>
+    <p class="sub" id="ask-sub"></p>
+    <div class="fields" id="ask-fields"></div>
+    <button type="button" class="primary" id="ask-save">Save</button>
+    <button type="button" class="link" id="ask-alt"></button>
+  </section>
+
+  <section class="card hero" aria-label="Today's target">
+    <p class="cap">Today's target</p>
+    <p class="big" id="hero">8h 45m</p>
+    <p class="note" id="hero-note"></p>
+  </section>
+
+  <section class="tiles" aria-label="Today at a glance">
+    <div class="card tile"><p class="cap">Free time</p><p class="val" id="t-free">–</p></div>
+    <div class="card tile"><p class="cap">Pay</p><p class="val" id="t-pay">–</p></div>
+    <div class="card tile"><p class="cap">Driving</p><p class="val" id="t-drive">–</p></div>
+  </section>
+
+  <section class="card" aria-labelledby="h-clock">
+    <div class="head"><h2 id="h-clock">70-hour clock</h2><p class="right" id="c-left">–</p></div>
+    <div class="track" role="img" id="c-track" aria-label="70-hour clock"><i id="c-used"></i><i id="c-today"></i></div>
+    <p class="sub" id="c-back"></p>
+  </section>
+
+  <section class="card" aria-labelledby="h-week">
+    <div class="head"><h2 id="h-week">Next 7 days</h2><p class="right" id="w-pay">–</p></div>
+    <div class="bars" id="bars"></div>
+    <p class="sub" id="w-note"></p>
+  </section>
+
+  <section class="card" aria-labelledby="h-hard">
+    <div class="head"><h2 id="h-hard">If you ran full days</h2><p class="right" id="x-day">–</p></div>
+    <p class="sub" id="x-note"></p>
+  </section>
+
+  <section class="card" id="log-card" aria-labelledby="h-log">
+    <div class="head"><h2 id="h-log">Last 7 days</h2><p class="right" id="l-sum">–</p></div>
+    <div id="log-rows"></div>
+    <p class="sub" id="l-note"></p>
+  </section>
+
+  <footer>
+    <p id="sync">Checking for saved numbers</p>
+    <p>For planning only. Your ELD is the legal record.</p>
+  </footer>
+</main>
+
+<div class="scrim" id="scrim" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="sheet-title">
+    <div class="grab"></div>
+    <div class="sheet-head"><h2 id="sheet-title">Settings</h2><button type="button" class="link strong" id="sheet-done">Done</button></div>
+    <p class="group-label">Pay</p>
+    <div class="group" id="g-pay"></div>
+    <p class="group-label">Your day</p>
+    <div class="group" id="g-day"></div>
+    <p class="group-label">70-hour clock</p>
+    <div class="group">
+      <div class="srow"><label for="set-reset">A day off counts as a 34-hour reset</label><input type="checkbox" class="switch" id="set-reset"></div>
+      <button type="button" class="rowbtn" id="fresh">I just finished a 34-hour reset</button>
+    </div>
+  </div>
+</div>
+
+<script>
+/*CORE-START*/
+var LIMIT = 70, HORIZON = 8, EPS = 1e-9;
+
+// logged7: on-duty hours for the 7 days before today, index 0 = 7 days ago, 6 = yesterday.
+// Returns the most even on-duty plan for today and the next 7 days that never breaks 70 in 8 days.
+function solvePlan(logged7, o) {
+  o = o || {};
+  var ceiling = o.ceiling == null ? 8.75 : o.ceiling;
+  var cons = [], n, i, k;
+  for (n = 0; n < HORIZON; n++) {
+    var L = 0;
+    for (i = n; i < 7; i++) L += logged7[i];
+    var idx = [];
+    for (k = 0; k <= n; k++) idx.push(k);
+    cons.push({ idx: idx, bound: LIMIT - L });
+  }
+  var ub = [];
+  for (k = 0; k < HORIZON; k++) ub.push(ceiling);
+  if (o.maxToday != null) ub[0] = Math.min(ub[0], Math.max(0, o.maxToday));
+
+  function fill(fixed0) {
+    var p = [];
+    for (k = 0; k < HORIZON; k++) p.push(null);
+    if (fixed0 != null) p[0] = fixed0;
+    var guard = 0;
+    while (p.indexOf(null) !== -1 && guard++ < 50) {
+      var t = Infinity, c, fs, u, j;
+      for (c = 0; c < cons.length; c++) {
+        fs = 0; u = 0;
+        for (j = 0; j < cons[c].idx.length; j++) { k = cons[c].idx[j]; if (p[k] === null) u++; else fs += p[k]; }
+        if (u > 0) t = Math.min(t, (cons[c].bound - fs) / u);
+      }
+      var minUb = Infinity;
+      for (k = 0; k < HORIZON; k++) if (p[k] === null) minUb = Math.min(minUb, ub[k]);
+      var level = Math.max(0, Math.min(t, minUb));
+      var toFix = {};
+      for (k = 0; k < HORIZON; k++) if (p[k] === null && ub[k] <= level + EPS) toFix[k] = true;
+      for (c = 0; c < cons.length; c++) {
+        fs = 0; u = 0;
+        for (j = 0; j < cons[c].idx.length; j++) { k = cons[c].idx[j]; if (p[k] === null) u++; else fs += p[k]; }
+        if (u > 0 && (cons[c].bound - fs) / u <= level + EPS) {
+          for (j = 0; j < cons[c].idx.length; j++) { k = cons[c].idx[j]; if (p[k] === null) toFix[k] = true; }
+        }
+      }
+      var any = false;
+      for (k in toFix) { p[k] = level; any = true; }
+      if (!any) for (k = 0; k < HORIZON; k++) if (p[k] === null) p[k] = level;
+    }
+    return p;
+  }
+
+  var plan = fill(null);
+  if (o.minToday != null && plan[0] < o.minToday - EPS) plan = fill(o.minToday);
+  var avail = [];
+  for (n = 0; n < HORIZON; n++) {
+    var before = 0;
+    for (k = 0; k < n; k++) before += plan[k];
+    avail.push(cons[n].bound - before);
+  }
+  return { plan: plan, avail: avail };
+}
+
+// Splits a day's on-duty hours into driving and other time, then prices it.
+function dayMoney(p, s) {
+  var drive = Math.min(11, Math.max(0, p - s.nonDrive));
+  var other = Math.max(0, p - drive);
+  var miles = drive * s.mph;
+  var pay = miles * s.cpm + other * s.hourly;
+  var free = Math.max(0, 24 - p - s.sleep - s.personal);
+  return { drive: drive, other: other, miles: miles, pay: pay, free: free };
+}
+/*CORE-END*/
+
+var PACE = 8.75;
+var DEFAULTS = { cpm: 0.42, hourly: 15, mph: 50, nonDrive: 1, sleep: 8, personal: 2 };
+var SETTINGS = [
+  { key: 'cpm', group: 'g-pay', label: 'Per mile', unit: '$', min: 0, max: 5 },
+  { key: 'hourly', group: 'g-pay', label: 'On duty, not driving', unit: '$/hr', min: 0, max: 200 },
+  { key: 'mph', group: 'g-day', label: 'Miles per driving hour', unit: 'mi', min: 1, max: 80 },
+  { key: 'nonDrive', group: 'g-day', label: 'Non-driving work', unit: 'hr', min: 0, max: 14 },
+  { key: 'sleep', group: 'g-day', label: 'Sleep', unit: 'hr', min: 0, max: 14 },
+  { key: 'personal', group: 'g-day', label: 'Meals and personal', unit: 'hr', min: 0, max: 10 }
+];
+var LS_KEY = 'recap-planner-v1';
+var currentDay = ymd(new Date());
+var state = blank();
+var localOk = false, forceSetup = false, askKey = '', askRead = null;
+
+function blank() {
+  var s = {}; for (var k in DEFAULTS) s[k] = DEFAULTS[k];
+  return { v: 2, q: 0, settings: s, log: {}, sample: {}, startDate: null, dayOffReset: true, updatedAt: 0 };
+}
+function num(x, min, max) { x = Number(x); if (!isFinite(x)) return null; return Math.min(max, Math.max(min, x)); }
+function isDate(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s); }
+function normalize(raw) {
+  var out = blank(), k, v, any = false;
+  if (!raw || typeof raw !== 'object') return out;
+  if (raw.settings && typeof raw.settings === 'object') {
+    SETTINGS.forEach(function (d) { v = num(raw.settings[d.key], d.min, d.max); if (v != null) out.settings[d.key] = v; });
+  }
+  var cut = isDate(raw.resetDate) ? raw.resetDate : '';
+  if (raw.log && typeof raw.log === 'object') {
+    for (k in raw.log) {
+      if (!isDate(k) || k < cut || raw.log[k] === null) continue;
+      v = num(raw.log[k], 0, 24); if (v != null) { out.log[k] = v; any = true; }
+    }
+  }
+  if (raw.q === 3) {
+    out.q = 3;
+    if (raw.sample && typeof raw.sample === 'object') for (k in raw.sample) if (isDate(k) && out.log[k] != null) out.sample[k] = true;
+  }
+  if (raw.dayOffReset === false) out.dayOffReset = false;
+  if (isDate(raw.startDate)) out.startDate = raw.startDate;
+  else if (any || cut) out.startDate = currentDay;   // numbers saved by the first version of this page
+  v = Number(raw.updatedAt); out.updatedAt = isFinite(v) ? v : 0;
+  return out;
+}
+
+function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
+function toDate(s) { var a = s.split('-'); return new Date(+a[0], +a[1] - 1, +a[2], 12); }
+function addDays(s, n) { var d = toDate(s); d.setDate(d.getDate() + n); return ymd(d); }
+function parts(h) { var m = Math.round(Math.max(0, h) * 60); return [Math.floor(m / 60), m % 60]; }
+function fmtDur(h) { var p = parts(h); if (!p[0] && p[1]) return p[1] + 'm'; return p[1] ? p[0] + 'h ' + p[1] + 'm' : p[0] + 'h'; }
+function fmtClock(h) { var p = parts(h); return p[0] + ':' + String(p[1]).padStart(2, '0'); }
+function fmtMoney(x) { return '$' + Math.round(x).toLocaleString('en-US'); }
+function $(id) { return document.getElementById(id); }
+function el(tag, cls, text) { var e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; }
+// Writes "8h 45m" with small unit letters, the way iOS shows durations.
+function putDur(node, h) {
+  var p = parts(h); node.textContent = '';
+  if (p[0] || !p[1]) { node.appendChild(document.createTextNode(p[0])); node.appendChild(el('small', null, 'h')); }
+  if (p[1]) { node.appendChild(document.createTextNode(p[1])); node.appendChild(el('small', null, 'm')); }
+}
+
+// The last 7 days as the plan sees them. A day you have not confirmed yet is assumed to have gone to plan.
+function resolve(today) {
+  var virt = {}, missing = [], defaults = {}, i, j, d;
+  function val(x) { return state.log[x] != null ? state.log[x] : (virt[x] != null ? virt[x] : 0); }
+  function dayOff(x) { return state.dayOffReset && state.log[x] === 0 && !state.sample[x]; }
+  // hours for the 7 days before `day`, with anything before the latest day off dropped (a 34-hour reset)
+  function week(day) {
+    var out = [], cut = -1, k;
+    for (k = 7; k >= 1; k--) { var x = addDays(day, -k); out.push(val(x)); if (dayOff(x)) cut = out.length - 1; }
+    for (k = 0; k < cut; k++) out[k] = 0;
+    return { vals: out, cut: cut };
+  }
+  if (state.startDate) {
+    for (i = 7; i >= 1; i--) {
+      d = addDays(today, -i);
+      if (d >= state.startDate && state.log[d] == null) {
+        var p = Math.round(solvePlan(week(d).vals, { ceiling: PACE }).plan[0] * 4) / 4;
+        virt[d] = p; defaults[d] = p; missing.push(d);
+      }
+    }
+  }
+  var w = week(today), days = [];
+  for (i = 7; i >= 1; i--) {
+    d = addDays(today, -i);
+    days.push({ date: d, h: val(d), sample: !!state.sample[d], assumed: virt[d] != null });
+  }
+  return { vals: w.vals, resetIdx: w.cut, missing: missing, defaults: defaults, days: days };
+}
+
+/* ---------- the one question card ---------- */
+function durSelect(id, maxH, value) {
+  var h = el('select'), m = el('select'), i, o;
+  h.id = id + '-h'; m.id = id + '-m';
+  h.setAttribute('aria-label', 'Hours'); m.setAttribute('aria-label', 'Minutes');
+  for (i = 0; i <= maxH; i++) { o = el('option', null, i + ' h'); o.value = i; h.appendChild(o); }
+  [0, 15, 30, 45].forEach(function (x) { o = el('option', null, String(x).padStart(2, '0') + ' min'); o.value = x; m.appendChild(o); });
+  var q = Math.round(Math.min(maxH, Math.max(0, value)) * 4);
+  h.value = Math.floor(q / 4); m.value = (q % 4) * 15;
+  var box = $('ask-fields'); box.textContent = ''; box.appendChild(h); box.appendChild(m);
+  return function () { return Math.min(maxH, Number(h.value) + Number(m.value) / 60); };
+}
+function renderAsk(R) {
+  var card = $('ask'), mode = '', day = null, anySample = false, k;
+  for (k = 0; k < 7; k++) if (R.days[k].sample) anySample = true;
+  if (anySample) mode = 'samples';
+  else if (R.missing.length) { mode = 'log'; day = R.missing[0]; }
+  var key = mode + (day || '');
+  if (!mode) { card.hidden = true; askKey = ''; return; }
+  card.hidden = false;
+  if (key === askKey) return;            // keep what is being picked
+  askKey = key;
+  if (mode === 'samples') {
+    $('ask-title').textContent = 'These are example hours';
+    $('ask-sub').textContent = 'Set your last 7 days from the recap screen on your ELD. Everything else is worked out for you.';
+    $('ask-fields').hidden = true; $('ask-fields').textContent = '';
+    $('ask-save').textContent = 'Set my hours';
+    $('ask-alt').textContent = 'Keep the examples'; $('ask-alt').hidden = false;
+    $('ask-save').onclick = function () { $('log-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
+    $('ask-alt').onclick = function () { state.sample = {}; commit(); };
+  } else {
+    var yesterday = addDays(currentDay, -1);
+    var name = day === yesterday ? 'Yesterday' : toDate(day).toLocaleDateString('en-US', { weekday: 'long' });
+    $('ask-title').textContent = name;
+    $('ask-sub').textContent = 'How long were you on duty?';
+    $('ask-fields').hidden = false;
+    askRead = durSelect('ask', 16, R.defaults[day]);
+    $('ask-save').textContent = 'Save';
+    $('ask-alt').textContent = 'Day off'; $('ask-alt').hidden = false;
+    $('ask-save').onclick = function () { state.log[day] = askRead(); commit(); };
+    $('ask-alt').onclick = function () { state.log[day] = 0; commit(); };
+  }
+}
+
+// First run: fill the last 7 days with example hours so every number on the page has something to work from.
+function ensureSeed() {
+  if (state.q === 3) return;
+  state.log = {}; state.sample = {};
+  for (var i = 1; i <= 7; i++) {
+    var d = addDays(currentDay, -i);
+    state.log[d] = (24 + Math.floor(Math.random() * 21)) / 4;   // 6h to 11h in 15-minute steps
+    state.sample[d] = true;
+  }
+  state.q = 3; state.startDate = currentDay; askKey = '';
+  saveLocal();
+}
+function freshClock() {
+  for (var i = 1; i <= 7; i++) state.log[addDays(currentDay, -i)] = 0;
+  state.sample = {}; askKey = '';
+  commit();
+}
+
+/* ---------- last 7 days, each one tap to change ---------- */
+function rowPick(id, value, onChange) {
+  var wrap = el('span', 'picks'), h = el('select'), m = el('select'), i, o;
+  h.id = id + '-h'; m.id = id + '-m';
+  h.setAttribute('aria-label', 'Hours'); m.setAttribute('aria-label', 'Minutes');
+  for (i = 0; i <= 16; i++) { o = el('option', null, i + ' h'); o.value = i; h.appendChild(o); }
+  [0, 15, 30, 45].forEach(function (x) { o = el('option', null, String(x).padStart(2, '0') + ' min'); o.value = x; m.appendChild(o); });
+  var q = Math.round(Math.min(16, Math.max(0, value)) * 4);
+  h.value = Math.floor(q / 4); m.value = (q % 4) * 15;
+  function changed() { onChange(Math.min(16, Number(h.value) + Number(m.value) / 60)); }
+  h.addEventListener('change', changed); m.addEventListener('change', changed);
+  wrap.appendChild(h); wrap.appendChild(m);
+  return wrap;
+}
+function renderLog(R) {
+  var rows = $('log-rows'), k, soft = false;
+  rows.textContent = '';
+  for (k = 0; k <= 6; k++) (function (k) {
+    var day = R.days[k], row = el('div', 'lrow'), name = el('div', 'name');
+    name.textContent = toDate(day.date).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+    var tag = '';
+    if (k < R.resetIdx) { tag = 'Before your reset, not counted'; row.classList.add('is-before'); }
+    else if (k === R.resetIdx) tag = 'Day off, counted as a 34-hour reset';
+    else if (k === 0 && day.h > 0) tag = 'Comes back at midnight';
+    else if (k === 6) tag = 'Yesterday';
+    if (tag) name.appendChild(el('small', null, tag));
+    if (day.sample || day.assumed) { row.classList.add('is-sample'); soft = true; }
+    row.appendChild(name);
+    row.appendChild(rowPick('log-' + k, day.h, function (v) {
+      state.log[day.date] = v; delete state.sample[day.date]; commit();
+    }));
+    rows.appendChild(row);
+  })(k);
+  var used = R.vals.reduce(function (a, b) { return a + b; }, 0);
+  $('l-sum').textContent = fmtDur(used) + ' used';
+  $('l-note').textContent = soft ? 'Gray days are not confirmed yet. Tap a number to set it.' : 'Tap a number to correct it.';
+}
+
+/* ---------- what happens at full days ---------- */
+function renderHard(R, s) {
+  var hard = Math.min(14, 11 + s.nonDrive), done = 0, out = 7, avail = 0, n, i;
+  for (n = 0; n < 8; n++) {
+    var Ln = 0; for (i = n; i < 7; i++) Ln += R.vals[i];
+    avail = Math.max(0, LIMIT - Ln - done);
+    if (avail < hard - 0.01) { out = n; break; }
+    done += hard;
+  }
+  var when = out === 0 ? 'today' : toDate(addDays(currentDay, out)).toLocaleDateString('en-US', { weekday: 'long' });
+  $('x-day').textContent = 'Short ' + when;
+  $('x-note').textContent = fmtDur(hard) + ' a day leaves you ' + fmtDur(avail) + (out === 0 ? ' today' : ' on ' + when)
+    + ', then a 34-hour reset. On today\'s target you never need one.';
+}
+
+/* ---------- the glance ---------- */
+function render() {
+  var today = currentDay, s = state.settings, R = resolve(today);
+  var res = solvePlan(R.vals, { ceiling: PACE });
+  var p0 = res.plan[0], m0 = dayMoney(p0, s);
+  var used = R.vals.reduce(function (a, b) { return a + b; }, 0), left = Math.max(0, LIMIT - used);
+
+  $('date').textContent = toDate(today).toLocaleDateString('en-US', { weekday: 'long', month: 'short', day: 'numeric' });
+  tween('hero', p0, function (v) { putDur($('hero'), v); });
+  // Say where today's number comes from: the tightest stretch of days ahead.
+  var note = $('hero-note'), tight = 0, best = Infinity, n, i;
+  for (n = 0; n < 8; n++) {
+    var Ln = 0; for (i = n; i < 7; i++) Ln += R.vals[i];
+    var avg = (LIMIT - Ln) / (n + 1);
+    if (avg < best - EPS) { best = avg; tight = n; }
+  }
+  if (p0 <= EPS) { note.dataset.level = 'crit'; note.textContent = 'Out of hours today'; }
+  else if (p0 >= PACE - 0.01) { note.dataset.level = ''; note.textContent = 'Recap pace: 70 hours over 8 days'; }
+  else if (tight === 0) { note.dataset.level = p0 < PACE - 0.5 ? 'warn' : ''; note.textContent = 'All you have left until midnight'; }
+  else { note.dataset.level = p0 < PACE - 0.5 ? 'warn' : ''; note.textContent = fmtDur(best * (tight + 1)) + ' to cover the next ' + (tight + 1) + ' days'; }
+
+  tween('free', m0.free, function (v) { putDur($('t-free'), v); });
+  tween('pay', m0.pay, function (v) { $('t-pay').textContent = fmtMoney(v); });
+  tween('drive', m0.drive, function (v) { putDur($('t-drive'), v); });
+
+  $('c-left').textContent = fmtDur(left) + ' left';
+  $('c-used').style.width = Math.min(100, used / LIMIT * 100) + '%';
+  $('c-today').style.width = Math.min(100 - Math.min(100, used / LIMIT * 100), p0 / LIMIT * 100) + '%';
+  $('c-track').setAttribute('aria-label', fmtDur(left) + ' left of 70 hours');
+  var backDay = -1;
+  for (i = 0; i < 7; i++) if (R.vals[i] > 0.001) { backDay = i; break; }
+  $('c-back').textContent = backDay === 0 ? fmtDur(R.vals[0]) + ' comes back at midnight'
+    : backDay > 0 ? 'Hours start coming back ' + toDate(addDays(today, backDay + 1)).toLocaleDateString('en-US', { weekday: 'long' })
+    : 'Nothing used in the last 7 days';
+
+  var bars = $('bars'), pay = 0, hours = 0, miles = 0, first = !bars.children.length;
+  for (n = 0; n < 7; n++) {
+    var p = res.plan[n], m = dayMoney(p, s), col = bars.children[n];
+    if (!col) {
+      col = el('div', 'col'); col.appendChild(el('b')); col.appendChild(el('i')); col.appendChild(el('span'));
+      bars.appendChild(col);
+    }
+    col.className = 'col' + (n === 0 ? ' is-today' : '') + (p < PACE - 0.5 ? ' is-short' : '');
+    col.children[0].textContent = fmtClock(p);
+    grow(col.children[1], Math.max(4, Math.round(p / PACE * 84)), first);
+    col.children[2].textContent = toDate(addDays(today, n)).toLocaleDateString('en-US', { weekday: 'narrow' });
+    pay += m.pay; hours += p; miles += m.miles;
+  }
+  tween('week', pay, function (v) { $('w-pay').textContent = fmtMoney(v); });
+  $('w-note').textContent = fmtDur(hours) + ' on duty, about ' + Math.round(miles).toLocaleString('en-US') + ' miles';
+
+  renderAsk(R); renderLog(R); renderHard(R, s);
+}
+
+/* ---------- motion helpers ---------- */
+var calm = !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches), shown = {};
+// Eases a number on screen from its last value to the new one. The first paint is not animated.
+function tween(key, to, draw) {
+  var from = shown[key]; shown[key] = to;
+  if (from == null || calm || Math.abs(from - to) < 1e-6 || !window.requestAnimationFrame) { draw(to); return; }
+  var t0 = null;
+  requestAnimationFrame(function step(now) {
+    if (shown[key] !== to) return;                 // a newer value took over
+    if (t0 === null) t0 = now;
+    var x = Math.min(1, (now - t0) / 450), e = 1 - Math.pow(1 - x, 3);
+    draw(x < 1 ? from + (to - from) * e : to);
+    if (x < 1) requestAnimationFrame(step);
+  });
+}
+// Sets a bar's height. On first paint it starts flat and grows.
+function grow(node, px, first) {
+  if (!first || calm || !window.requestAnimationFrame) { node.style.height = px + 'px'; return; }
+  requestAnimationFrame(function () { requestAnimationFrame(function () { node.style.height = px + 'px'; }); });
+}
+
+/* ---------- settings sheet ---------- */
+function buildSettings() {
+  ['g-pay', 'g-day'].forEach(function (g) { $(g).textContent = ''; });
+  SETTINGS.forEach(function (d) {
+    var row = el('div', 'srow'), lab = el('label', null, d.label), inp = el('input'), field = el('span', 'field');
+    inp.id = 'set-' + d.key; lab.htmlFor = inp.id;
+    inp.type = 'text'; inp.inputMode = 'decimal'; inp.autocomplete = 'off'; inp.value = state.settings[d.key];
+    inp.addEventListener('focus', function () { inp.select(); });
+    inp.addEventListener('change', function () {
+      var v = inp.value.trim() === '' ? null : num(inp.value.replace(',', '.'), d.min, d.max);
+      if (v == null) { inp.value = state.settings[d.key]; return; }
+      state.settings[d.key] = v; inp.value = v; commit();
+    });
+    field.appendChild(inp); field.appendChild(el('span', null, d.unit));
+    row.appendChild(lab); row.appendChild(field); $(d.group).appendChild(row);
+  });
+}
+function sheet(open) {
+  $('scrim').hidden = !open;
+  if (open) { buildSettings(); $('set-reset').checked = state.dayOffReset; $('sheet-done').focus(); } else $('gear').focus();
+}
+
+/* ---------- saving: this device first, then the account ---------- */
+var docRef = null, saving = false, dirty = false, timer = null, retried = false;
+function setSync(mode) {
+  $('sync').textContent = { loading: 'Checking for saved numbers', saving: 'Saving', cloud: 'Saved to your account',
+    local: 'Saved on this device only', none: 'This view cannot save your numbers' }[mode];
+}
+function loadLocal() {
+  try { var r = localStorage.getItem(LS_KEY); localOk = true; return r ? JSON.parse(r) : null; }
+  catch (e) { localOk = false; return null; }
+}
+function saveLocal() {
+  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); localOk = true; } catch (e) { localOk = false; }
+}
+function commit() {
+  var cutoff = addDays(currentDay, -21);
+  for (var k in state.log) if (k < cutoff) delete state.log[k];
+  state.updatedAt = Date.now();
+  saveLocal(); render(); queueRemote();
+  if (!docRef) setSync(localOk ? 'local' : 'none');
+}
+function queueRemote() {
+  if (!docRef) return;
+  dirty = true; setSync('saving');
+  clearTimeout(timer); timer = setTimeout(flush, 800);
+}
+function flush() {
+  if (saving || !dirty || !docRef) return;
+  saving = true; dirty = false;
+  docRef.set({ json: JSON.stringify(state), updatedAt: state.updatedAt }).then(function () {
+    saving = false; retried = false;
+    if (dirty) flush(); else setSync('cloud');
+  }, function (e) {
+    saving = false;
+    if (e && e.code === 'unavailable' && !retried) {
+      retried = true; dirty = true; setTimeout(flush, 1500 + Math.random() * 1500);
+    } else { docRef = null; setSync(localOk ? 'local' : 'none'); }
+  });
+}
+function initRemote() {
+  if (!window.claude || typeof window.claude.use !== 'function') { setSync(localOk ? 'local' : 'none'); return; }
+  var done = false;
+  var giveUp = setTimeout(function () { if (!done) { done = true; setSync(localOk ? 'local' : 'none'); } }, 12000);
+  window.claude.use('db').then(function (db) {
+    if (!db) throw new Error('no db');
+    var ref = db.doc('planner/state');
+    return ref.get().then(function (snap) {
+      if (done) return;
+      done = true; clearTimeout(giveUp);
+      var remote = null;
+      if (snap && snap.exists) {
+        try { remote = normalize(JSON.parse(snap.data().json)); } catch (e) { remote = null; }
+      }
+      docRef = ref;
+      if (remote && remote.updatedAt > state.updatedAt) {
+        state = remote; askKey = ''; ensureSeed(); saveLocal(); render(); setSync('cloud');
+      } else if (state.updatedAt && (!remote || state.updatedAt > remote.updatedAt)) {
+        queueRemote();
+      } else setSync('cloud');
+    });
+  }).catch(function () {
+    if (done) return;
+    done = true; clearTimeout(giveUp); setSync(localOk ? 'local' : 'none');
+  });
+}
+
+/* ---------- start ---------- */
+(function start() {
+  var stored = loadLocal();
+  if (stored) state = normalize(stored);
+  ensureSeed();
+  render();
+
+  $('gear').addEventListener('click', function () { sheet(true); });
+  $('sheet-done').addEventListener('click', function () { sheet(false); });
+  $('scrim').addEventListener('click', function (e) { if (e.target === this) sheet(false); });
+  document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('scrim').hidden) sheet(false); });
+  $('fresh').addEventListener('click', function () { sheet(false); freshClock(); });
+  $('set-reset').addEventListener('change', function () { state.dayOffReset = this.checked; commit(); });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState !== 'visible') return;
+    var now = ymd(new Date());
+    if (now !== currentDay) { currentDay = now; askKey = ''; render(); }
+  });
+  initRemote();
+})();
+</script>
+</body>
+</html>
