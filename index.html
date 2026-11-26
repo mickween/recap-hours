@@ -111,7 +111,7 @@ select{transition:opacity .12s}
 select:active{opacity:.6}
 .link{border:0;background:none;color:var(--accent);padding:4px;align-self:center}
 .link.strong{font-weight:600}
-button:focus-visible,select:focus-visible,input:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
+button:focus-visible,select:focus-visible,input:focus-visible,textarea:focus-visible{outline:3px solid var(--accent);outline-offset:2px}
 
 footer{padding:8px 4px 0;display:flex;flex-direction:column;gap:2px;text-align:center}
 footer p{font-size:13px;color:var(--muted)}
@@ -131,6 +131,13 @@ footer p{font-size:13px;color:var(--muted)}
   font-variant-numeric:tabular-nums}
 .rowbtn{display:block;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);background:none;color:var(--accent);
   padding:0 16px;min-height:48px}
+#bk-msg{padding:10px 16px}
+#bk-msg:empty{display:none}
+#bk-panel,#bk-confirm{display:flex;flex-direction:column;gap:10px;margin-top:12px}
+#bk-text{display:block;width:100%;border:0;border-radius:14px;background:var(--fill);color:var(--ink);font:15px/1.35 var(--font);
+  padding:12px;resize:vertical}
+#bk-file{max-width:100%;font:inherit;font-size:15px;color:var(--muted)}
+#bk-confirm p{font-size:15px}
 @media (max-width:370px){ .big{font-size:70px} .val{font-size:21px} .tiles{gap:8px} }
 /* Motion: cards rise in once on load, numbers and bars ease to new values, the sheet slides up. */
 @keyframes rise{from{opacity:.55;transform:translateY(10px)}to{opacity:1;transform:none}}
@@ -220,6 +227,24 @@ main > :nth-child(n+8){animation-delay:.28s}
     <div class="group">
       <div class="srow"><label for="set-reset">A day off counts as a 34-hour reset</label><input type="checkbox" class="switch" id="set-reset"></div>
       <button type="button" class="rowbtn" id="fresh">I just finished a 34-hour reset</button>
+    </div>
+    <p class="group-label">Backup</p>
+    <div class="group" id="g-backup">
+      <div class="srow"><span>Last backup</span><span class="field" id="bk-last">Never</span></div>
+      <button type="button" class="rowbtn" id="bk-export">Export backup</button>
+      <button type="button" class="rowbtn" id="bk-copy">Copy backup</button>
+      <button type="button" class="rowbtn" id="bk-import">Import backup</button>
+    </div>
+    <p class="sub" id="bk-msg" role="status"></p>
+    <div id="bk-panel" hidden>
+      <input type="file" id="bk-file" accept="application/json,.json">
+      <textarea id="bk-text" rows="5" placeholder="Or paste a backup here" aria-label="Backup text" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>
+      <button type="button" class="primary" id="bk-read">Read backup</button>
+    </div>
+    <div id="bk-confirm" hidden>
+      <p id="bk-confirm-text"></p>
+      <button type="button" class="primary" id="bk-replace">Replace</button>
+      <button type="button" class="link" id="bk-cancel">Cancel</button>
     </div>
   </div>
 </div>
@@ -491,35 +516,58 @@ function durSelect(id, maxH, value) {
   var box = $('ask-fields'); box.textContent = ''; box.appendChild(h); box.appendChild(m);
   return function () { return Math.min(maxH, Number(h.value) + Number(m.value) / 60); };
 }
+// The Home Screen hint only helps in an iPhone or iPad browser tab, where Safari may erase saved hours.
+function needsInstallHint() {
+  if (meta.hintSeen) return false;
+  var ua = navigator.userAgent || '';
+  var ios = /iPad|iPhone|iPod/.test(ua) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+  if (!ios || navigator.standalone === true) return false;
+  return !(window.matchMedia && window.matchMedia('(display-mode: standalone)').matches);
+}
+// Fills the card. Every mode starts without the wheels; the log mode turns them back on.
+function setAsk(title, sub, save, alt) {
+  $('ask-title').textContent = title;
+  $('ask-sub').textContent = sub;
+  $('ask-fields').hidden = true; $('ask-fields').textContent = '';
+  $('ask-save').textContent = save;
+  $('ask-alt').hidden = !alt;
+  if (alt) $('ask-alt').textContent = alt;
+}
 function renderAsk(R) {
   var card = $('ask'), mode = '', day = null, anySample = false, k;
   for (k = 0; k < 7; k++) if (R.days[k].sample) anySample = true;
   if (anySample) mode = 'samples';
   else if (R.missing.length) { mode = 'log'; day = R.missing[0]; }
+  else if (needsInstallHint()) mode = 'install';
+  else if (backupDue(meta, Date.now())) mode = 'backup';
   var key = mode + (day || '');
   if (!mode) { card.hidden = true; askKey = ''; return; }
   card.hidden = false;
   if (key === askKey) return;            // keep what is being picked
   askKey = key;
   if (mode === 'samples') {
-    $('ask-title').textContent = 'These are example hours';
-    $('ask-sub').textContent = 'Set your last 7 days from the recap screen on your ELD. Everything else is worked out for you.';
-    $('ask-fields').hidden = true; $('ask-fields').textContent = '';
-    $('ask-save').textContent = 'Set my hours';
-    $('ask-alt').textContent = 'Keep the examples'; $('ask-alt').hidden = false;
+    setAsk('These are example hours', 'Set your last 7 days from the recap screen on your ELD. Everything else is worked out for you.',
+      'Set my hours', 'Keep the examples');
     $('ask-save').onclick = function () { $('log-card').scrollIntoView({ behavior: 'smooth', block: 'start' }); };
     $('ask-alt').onclick = function () { state.sample = {}; commit(); };
-  } else {
+  } else if (mode === 'log') {
     var yesterday = addDays(currentDay, -1);
     var name = day === yesterday ? 'Yesterday' : toDate(day).toLocaleDateString('en-US', { weekday: 'long' });
-    $('ask-title').textContent = name;
-    $('ask-sub').textContent = 'How long were you on duty?';
+    setAsk(name, 'How long were you on duty?', 'Save', 'Day off');
     $('ask-fields').hidden = false;
     askRead = durSelect('ask', 16, R.defaults[day]);
-    $('ask-save').textContent = 'Save';
-    $('ask-alt').textContent = 'Day off'; $('ask-alt').hidden = false;
     $('ask-save').onclick = function () { state.log[day] = askRead(); commit(); };
     $('ask-alt').onclick = function () { state.log[day] = 0; commit(); };
+  } else if (mode === 'install') {
+    setAsk('Add this to your Home Screen',
+      'In Safari, tap Share, then Add to Home Screen, and open it from there from now on. Safari can erase hours saved in a tab after 7 days.',
+      'Got it', '');
+    $('ask-save').onclick = function () { meta.hintSeen = true; saveMeta(); render(); };
+  } else {
+    setAsk('Back up your hours',
+      'A backup gets your hours back after a new phone or after clearing Safari. It takes two taps.', 'Back up now', 'Later');
+    $('ask-save').onclick = function () { sheet(true); $('g-backup').scrollIntoView({ block: 'start' }); };
+    $('ask-alt').onclick = function () { meta.nudgeAt = Date.now(); saveMeta(); render(); };
   }
 }
 
@@ -688,7 +736,86 @@ function buildSettings() {
 }
 function sheet(open) {
   $('scrim').hidden = !open;
-  if (open) { buildSettings(); $('set-reset').checked = state.dayOffReset; $('sheet-done').focus(); } else $('gear').focus();
+  if (open) { buildSettings(); $('set-reset').checked = state.dayOffReset; resetBackup(); $('sheet-done').focus(); } else $('gear').focus();
+}
+
+/* ---------- backup ---------- */
+var BACKUP_NAME = 'recap-hours-backup.json', pendingImport = null;
+function exportText() { return JSON.stringify(state, null, 2); }
+function say(msg) { $('bk-msg').textContent = msg; }
+function shortDate(ms) { return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' }); }
+function showBackupDate() { $('bk-last').textContent = meta.lastBackupAt ? shortDate(meta.lastBackupAt) : 'Never'; }
+function resetBackup() {
+  $('bk-panel').hidden = true; $('bk-confirm').hidden = true;
+  $('bk-text').value = ''; $('bk-text').readOnly = false; $('bk-file').value = '';
+  pendingImport = null; say(''); showBackupDate();
+}
+// Only a finished export or copy counts as a backup. Saving the date can fail quietly; the session still knows.
+function backedUp(msg) {
+  meta.lastBackupAt = Date.now(); saveMeta(); showBackupDate(); say(msg); render();
+}
+function download(text) {
+  var url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = el('a');
+  a.href = url; a.download = BACKUP_NAME; a.hidden = true;
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  backedUp('Backup saved.');
+}
+function exportBackup() {
+  var text = exportText(), file = null;
+  try { file = new File([text], BACKUP_NAME, { type: 'application/json' }); } catch (e) {}
+  try {
+    if (file && navigator.share && navigator.canShare && navigator.canShare({ files: [file] })) {
+      navigator.share({ files: [file] }).then(function () { backedUp('Backup saved.'); }, function (err) {
+        if (err && err.name === 'AbortError') return;   // the driver cancelled: nothing was saved
+        download(text);
+      });
+      return;
+    }
+  } catch (e) {}
+  download(text);
+}
+function copyBackup() {
+  var text = exportText();
+  function fail() {
+    $('bk-panel').hidden = false; $('bk-confirm').hidden = true; pendingImport = null;
+    $('bk-text').value = text; $('bk-text').readOnly = true; $('bk-text').focus(); $('bk-text').select();
+    say('Could not copy. Select the text below and copy it.');
+  }
+  try {
+    if (!navigator.clipboard || !navigator.clipboard.writeText) { fail(); return; }
+    navigator.clipboard.writeText(text).then(function () { backedUp('Backup copied.'); }, fail);
+  } catch (e) { fail(); }
+}
+function openImport() {
+  $('bk-panel').hidden = false; $('bk-confirm').hidden = true; pendingImport = null;
+  $('bk-text').value = ''; $('bk-text').readOnly = false; say(''); $('bk-text').focus();
+}
+function readBackup() {
+  var r = parseImport($('bk-text').value, currentDay);
+  pendingImport = null; $('bk-confirm').hidden = true;
+  if (!r.ok) { say(r.error); return; }
+  pendingImport = r; say('');
+  var days = r.days === 1 ? '1 day' : r.days + ' days', t = r.state.updatedAt;
+  $('bk-confirm-text').textContent = 'Replace what is on this phone? This backup has ' + days + ' of hours'
+    + (t > 0 ? ', last changed ' + shortDate(t) + '.' : '.');
+  $('bk-confirm').hidden = false;
+}
+function replaceWithBackup() {
+  if (!pendingImport) return;
+  state = pendingImport.state; pendingImport = null; askKey = '';
+  ensureSeed(); commit();
+  buildSettings(); $('set-reset').checked = state.dayOffReset;
+  $('bk-panel').hidden = true; $('bk-confirm').hidden = true; $('bk-text').value = ''; $('bk-file').value = '';
+  say('Backup restored.');
+}
+function readFile() {
+  var f = $('bk-file').files && $('bk-file').files[0];
+  if (!f) return;
+  var rd = new FileReader();
+  rd.onload = function () { $('bk-text').readOnly = false; $('bk-text').value = String(rd.result); readBackup(); };
+  rd.onerror = function () { say('That is not a backup file.'); };
+  rd.readAsText(f);
 }
 
 /* ---------- saving ---------- */
@@ -740,6 +867,14 @@ function commit() {
   $('sheet-done').addEventListener('click', function () { sheet(false); });
   $('scrim').addEventListener('click', function (e) { if (e.target === this) sheet(false); });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape' && !$('scrim').hidden) sheet(false); });
+  $('bk-export').addEventListener('click', exportBackup);
+  $('bk-copy').addEventListener('click', copyBackup);
+  $('bk-import').addEventListener('click', openImport);
+  $('bk-read').addEventListener('click', readBackup);
+  $('bk-file').addEventListener('change', readFile);
+  $('bk-replace').addEventListener('click', replaceWithBackup);
+  $('bk-cancel').addEventListener('click', function () { $('bk-confirm').hidden = true; pendingImport = null; say(''); });
+  $('bk-text').addEventListener('input', function () { $('bk-confirm').hidden = true; pendingImport = null; });
   $('fresh').addEventListener('click', function () { sheet(false); freshClock(); });
   $('set-reset').addEventListener('change', function () { state.dayOffReset = this.checked; commit(); });
   document.addEventListener('visibilitychange', function () {
