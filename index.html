@@ -319,6 +319,8 @@ function isDate(s) {
   return d.getUTCFullYear() === +a[0] && d.getUTCMonth() === +a[1] - 1 && d.getUTCDate() === +a[2];
 }
 function isPlain(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+// Only numbers and non-blank strings may become numbers; Number() would turn '', true and [5] into 0, 1 and 5.
+function numish(x) { return typeof x === 'number' || (typeof x === 'string' && x.trim() !== ''); }
 function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 function blank() {
   var s = {}; for (var k in DEFAULTS) s[k] = DEFAULTS[k];
@@ -343,13 +345,13 @@ function sanitize(raw, today) {
   if (!isPlain(raw)) return out;
   if (isPlain(raw.settings)) {
     SETTINGS.forEach(function (d) {
-      if (raw.settings[d.key] == null) return;
+      if (!numish(raw.settings[d.key])) return;
       v = num(raw.settings[d.key], d.min, d.max); if (v != null) out.settings[d.key] = v;
     });
   }
   if (isPlain(raw.log)) {
     for (k in raw.log) {
-      if (!has(raw.log, k) || !isDate(k) || raw.log[k] === null) continue;
+      if (!has(raw.log, k) || !isDate(k) || !numish(raw.log[k])) continue;
       v = num(raw.log[k], 0, 24); if (v != null) { out.log[k] = v; any = true; }
     }
   }
@@ -359,7 +361,7 @@ function sanitize(raw, today) {
   if (raw.dayOffReset === false) out.dayOffReset = false;
   if (isDate(raw.startDate)) out.startDate = raw.startDate;
   else if (any) out.startDate = today;
-  v = Number(raw.updatedAt); out.updatedAt = isFinite(v) ? v : 0;
+  v = numish(raw.updatedAt) ? Number(raw.updatedAt) : 0; out.updatedAt = isFinite(v) ? v : 0;
   return out;
 }
 
@@ -367,7 +369,18 @@ function sanitize(raw, today) {
 function readText(text) {
   try { return migrate(JSON.parse(text)); } catch (e) { return null; }
 }
-function keepCopy(storage, text) { try { storage.setItem(BACKUP_KEY, text); } catch (e) {} }
+// Keeps a copy of unreadable text in the first free slot, never overwriting a different one.
+// Returns true when the text is safely held somewhere.
+function keepCopy(storage, text) {
+  try {
+    for (var i = 1; i <= 5; i++) {
+      var slot = i === 1 ? BACKUP_KEY : BACKUP_KEY + '-' + i, held = storage.getItem(slot);
+      if (held === text) return true;
+      if (held == null) { storage.setItem(slot, text); return true; }
+    }
+  } catch (e) {}
+  return false;
+}
 function loadState(storage, today) {
   var text, got, key = LS_KEY;
   try { text = storage.getItem(LS_KEY); }
@@ -378,7 +391,11 @@ function loadState(storage, today) {
   }
   if (!text) return { state: blank(), ok: true, recovered: false, migrated: false };
   got = readText(text);
-  if (!got) { keepCopy(storage, text); return { state: blank(), ok: true, recovered: true, migrated: false }; }
+  if (!got) {
+    // without a safe copy the app must not save, or the unreadable original would be overwritten
+    if (!keepCopy(storage, text)) return { state: blank(), ok: false, recovered: false, migrated: false };
+    return { state: blank(), ok: true, recovered: true, migrated: false };
+  }
   var state = sanitize(got, today);
   if (key === OLD_KEY) {
     try { storage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}   // the old copy is left where it is
@@ -689,12 +706,14 @@ function askPersist() {
   } catch (e) {}
 }
 function saveLocal() {
+  if (!storage) { localOk = false; return; }
   try {
     storage.setItem(LS_KEY, JSON.stringify(state)); localOk = true;
     if (!persistAsked) { persistAsked = true; askPersist(); }
   } catch (e) { localOk = false; }
 }
 function saveMeta() {
+  if (!storage) return;
   try { storage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) {}
 }
 function commit() {
@@ -710,6 +729,7 @@ function commit() {
   try { storage = localStorage; } catch (e) { storage = null; }   // even touching it can throw
   var loaded = storage ? loadState(storage, currentDay) : { state: blank(), ok: false, recovered: false };
   state = loaded.state; localOk = loaded.ok; recovered = loaded.recovered;
+  if (!loaded.ok) storage = null;   // nothing may be written this session
   meta = loadMeta(storage || { getItem: function () { return null; } }, Date.now());
   saveMeta();
   ensureSeed();

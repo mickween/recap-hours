@@ -85,6 +85,8 @@ check('sanitize cleans the log', cs.log, { '2026-11-25': 24, '2026-11-24': 7.5 }
 check('sanitize keeps sample flags only for logged days', cs.sample, { '2026-11-25': true });
 check('sanitize fills the rest', [cs.startDate, cs.dayOffReset, cs.updatedAt, 'extra' in cs, ({}).polluted], [T, true, 0, false, undefined]);
 check('sanitize of junk is blank', ST.sanitize(null, T), ST.blank());
+const odd = ST.sanitize({ v: 3, settings: { cpm: true, hourly: [20], mph: '', sleep: ' ' }, log: { '2026-11-25': '', '2026-11-24': true, '2026-11-23': [5], '2026-11-22': ' ', '2026-11-21': ' 8 ' }, updatedAt: true }, T);
+check('sanitize drops non-numeric types', [odd.settings, odd.log, odd.updatedAt], [ST.blank().settings, { '2026-11-21': 8 }, 0]);
 
 const s1 = fakeStore({ 'recap-hours-planner': JSON.stringify(m2s) });
 check('load: reads the new key', ST.loadState(s1, T), { state: m2s, ok: true, recovered: false, migrated: false });
@@ -105,7 +107,15 @@ check('load: nothing stored', ST.loadState(fakeStore({}), T), { state: ST.blank(
 const thrower = { getItem() { throw new Error('denied'); }, setItem() { throw new Error('denied'); } };
 check('load: storage that throws', ST.loadState(thrower, T), { state: ST.blank(), ok: false, recovered: false, migrated: false });
 const readOnly = { getItem: (k) => (k === 'recap-hours-planner' ? '{oops' : null), setItem() { throw new Error('full'); } };
-check('load: backup write failure is survived', ST.loadState(readOnly, T), { state: ST.blank(), ok: true, recovered: true, migrated: false });
+check('load: no copy could be kept, so nothing may be saved', ST.loadState(readOnly, T), { state: ST.blank(), ok: false, recovered: false, migrated: false });
+const s5 = fakeStore({ 'recap-hours-planner': '{two', 'recap-hours-planner-backup': '{one' });
+const l5 = ST.loadState(s5, T);
+check('load: a second unreadable value goes to the next slot', [l5.ok, l5.recovered, s5.m['recap-hours-planner-backup'], s5.m['recap-hours-planner-backup-2']], [true, true, '{one', '{two']);
+const s6 = fakeStore({ 'recap-hours-planner': '{one', 'recap-hours-planner-backup': '{one' });
+check('load: an identical copy is not duplicated', [ST.loadState(s6, T).recovered, Object.keys(s6.m).length], [true, 2]);
+const s7 = fakeStore({ 'recap-hours-planner': '{six', 'recap-hours-planner-backup': 'a', 'recap-hours-planner-backup-2': 'b', 'recap-hours-planner-backup-3': 'c', 'recap-hours-planner-backup-4': 'd', 'recap-hours-planner-backup-5': 'e' });
+const l7 = ST.loadState(s7, T);
+check('load: full backup slots are never overwritten', [l7.ok, l7.recovered, s7.m['recap-hours-planner-backup'], s7.m['recap-hours-planner-backup-5'], Object.keys(s7.m).length], [false, false, 'a', 'e', 6]);
 
 check('import: good backup', ST.parseImport(JSON.stringify(m2s), T), { ok: true, state: m2s, days: 2 });
 check('import: old v2 backup migrates', ST.parseImport(JSON.stringify(v2), T), { ok: true, state: m2s, days: 2 });
