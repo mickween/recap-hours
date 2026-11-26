@@ -203,7 +203,7 @@ main > :nth-child(n+8){animation-delay:.28s}
   </section>
 
   <footer>
-    <p id="sync">Checking for saved numbers</p>
+    <p id="sync"></p>
     <p>For planning only. Your ELD is the legal record.</p>
   </footer>
 </main>
@@ -298,7 +298,10 @@ function dayMoney(p, s) {
 }
 /*CORE-END*/
 
-var PACE = 8.75;
+/*STORE-START*/
+var LS_KEY = 'recap-hours-planner', OLD_KEY = 'recap-planner-v1';
+var BACKUP_KEY = 'recap-hours-planner-backup', META_KEY = 'recap-hours-planner-meta';
+var SCHEMA = 3, NUDGE_MS = 14 * 86400000;
 var DEFAULTS = { cpm: 0.42, hourly: 15, mph: 50, nonDrive: 1, sleep: 8, personal: 2 };
 var SETTINGS = [
   { key: 'cpm', group: 'g-pay', label: 'Per mile', unit: '$', min: 0, max: 5 },
@@ -308,40 +311,111 @@ var SETTINGS = [
   { key: 'sleep', group: 'g-day', label: 'Sleep', unit: 'hr', min: 0, max: 14 },
   { key: 'personal', group: 'g-day', label: 'Meals and personal', unit: 'hr', min: 0, max: 10 }
 ];
-var LS_KEY = 'recap-planner-v1';
-var currentDay = ymd(new Date());
-var state = blank();
-var localOk = false, forceSetup = false, askKey = '', askRead = null;
 
+function num(x, min, max) { x = Number(x); if (!isFinite(x)) return null; return Math.min(max, Math.max(min, x)); }
+function isDate(s) {
+  if (typeof s !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  var a = s.split('-'), d = new Date(Date.UTC(+a[0], +a[1] - 1, +a[2]));
+  return d.getUTCFullYear() === +a[0] && d.getUTCMonth() === +a[1] - 1 && d.getUTCDate() === +a[2];
+}
+function isPlain(x) { return !!x && typeof x === 'object' && !Array.isArray(x); }
+function has(o, k) { return Object.prototype.hasOwnProperty.call(o, k); }
 function blank() {
   var s = {}; for (var k in DEFAULTS) s[k] = DEFAULTS[k];
-  return { v: 2, q: 0, settings: s, log: {}, sample: {}, startDate: null, dayOffReset: true, updatedAt: 0 };
+  return { v: SCHEMA, settings: s, log: {}, sample: {}, startDate: null, dayOffReset: true, updatedAt: 0 };
 }
-function num(x, min, max) { x = Number(x); if (!isFinite(x)) return null; return Math.min(max, Math.max(min, x)); }
-function isDate(s) { return typeof s === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(s); }
-function normalize(raw) {
+
+// Brings an older saved shape up to the current one. Returns null for anything we cannot read.
+// Only the version 2 shape with q === 3 had real hours in it; older pages kept just the settings.
+function migrate(raw) {
+  if (!isPlain(raw)) return null;
+  var v = Number(raw.v) || 1;
+  if (v > SCHEMA) return null;
+  if (v === SCHEMA) return raw;
+  var out = { v: SCHEMA, settings: raw.settings, dayOffReset: raw.dayOffReset, updatedAt: raw.updatedAt };
+  if (raw.q === 3) { out.log = raw.log; out.sample = raw.sample; out.startDate = raw.startDate; }
+  return out;
+}
+
+// Turns anything into a valid state. Nothing from the input is trusted.
+function sanitize(raw, today) {
   var out = blank(), k, v, any = false;
-  if (!raw || typeof raw !== 'object') return out;
-  if (raw.settings && typeof raw.settings === 'object') {
-    SETTINGS.forEach(function (d) { v = num(raw.settings[d.key], d.min, d.max); if (v != null) out.settings[d.key] = v; });
+  if (!isPlain(raw)) return out;
+  if (isPlain(raw.settings)) {
+    SETTINGS.forEach(function (d) {
+      if (raw.settings[d.key] == null) return;
+      v = num(raw.settings[d.key], d.min, d.max); if (v != null) out.settings[d.key] = v;
+    });
   }
-  var cut = isDate(raw.resetDate) ? raw.resetDate : '';
-  if (raw.log && typeof raw.log === 'object') {
+  if (isPlain(raw.log)) {
     for (k in raw.log) {
-      if (!isDate(k) || k < cut || raw.log[k] === null) continue;
+      if (!has(raw.log, k) || !isDate(k) || raw.log[k] === null) continue;
       v = num(raw.log[k], 0, 24); if (v != null) { out.log[k] = v; any = true; }
     }
   }
-  if (raw.q === 3) {
-    out.q = 3;
-    if (raw.sample && typeof raw.sample === 'object') for (k in raw.sample) if (isDate(k) && out.log[k] != null) out.sample[k] = true;
+  if (isPlain(raw.sample)) {
+    for (k in raw.sample) if (has(raw.sample, k) && has(out.log, k)) out.sample[k] = true;
   }
   if (raw.dayOffReset === false) out.dayOffReset = false;
   if (isDate(raw.startDate)) out.startDate = raw.startDate;
-  else if (any || cut) out.startDate = currentDay;   // numbers saved by the first version of this page
+  else if (any) out.startDate = today;
   v = Number(raw.updatedAt); out.updatedAt = isFinite(v) ? v : 0;
   return out;
 }
+
+// Reads one saved text. Returns the migrated object, or null when it cannot be used.
+function readText(text) {
+  try { return migrate(JSON.parse(text)); } catch (e) { return null; }
+}
+function keepCopy(storage, text) { try { storage.setItem(BACKUP_KEY, text); } catch (e) {} }
+function loadState(storage, today) {
+  var text, got, key = LS_KEY;
+  try { text = storage.getItem(LS_KEY); }
+  catch (e) { return { state: blank(), ok: false, recovered: false, migrated: false }; }
+  if (!text) {
+    key = OLD_KEY;
+    try { text = storage.getItem(OLD_KEY); } catch (e) { text = null; }
+  }
+  if (!text) return { state: blank(), ok: true, recovered: false, migrated: false };
+  got = readText(text);
+  if (!got) { keepCopy(storage, text); return { state: blank(), ok: true, recovered: true, migrated: false }; }
+  var state = sanitize(got, today);
+  if (key === OLD_KEY) {
+    try { storage.setItem(LS_KEY, JSON.stringify(state)); } catch (e) {}   // the old copy is left where it is
+    return { state: state, ok: true, recovered: false, migrated: true };
+  }
+  return { state: state, ok: true, recovered: false, migrated: false };
+}
+
+// Checks a backup file's text. Never touches saved data.
+function parseImport(text, today) {
+  var raw, bad = { ok: false, error: 'That is not a backup file.' };
+  try { raw = JSON.parse(text); } catch (e) { return bad; }
+  if (!isPlain(raw) || !isPlain(raw.settings) || !isPlain(raw.log)) return bad;
+  if (Number(raw.v) > SCHEMA) return { ok: false, error: 'This backup is from a newer version of the app.' };
+  var state = sanitize(migrate(raw), today);
+  return { ok: true, state: state, days: Object.keys(state.log).length };
+}
+
+function loadMeta(storage, now) {
+  var out = { firstAt: now, lastBackupAt: 0, nudgeAt: 0, hintSeen: false };
+  try {
+    var m = JSON.parse(storage.getItem(META_KEY));
+    if (!isPlain(m)) return out;
+    ['firstAt', 'lastBackupAt', 'nudgeAt'].forEach(function (k) {
+      if (typeof m[k] === 'number' && isFinite(m[k])) out[k] = m[k];
+    });
+    out.hintSeen = m.hintSeen === true;
+  } catch (e) {}
+  return out;
+}
+function backupDue(meta, now) { return now - Math.max(meta.firstAt, meta.lastBackupAt, meta.nudgeAt) > NUDGE_MS; }
+/*STORE-END*/
+
+var PACE = 8.75;
+var currentDay = ymd(new Date());
+var state = blank(), meta = null, storage = null;
+var localOk = false, recovered = false, forceSetup = false, askKey = '', askRead = null;
 
 function ymd(d) { return d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0'); }
 function toDate(s) { var a = s.split('-'); return new Date(+a[0], +a[1] - 1, +a[2], 12); }
@@ -434,14 +508,14 @@ function renderAsk(R) {
 
 // First run: fill the last 7 days with example hours so every number on the page has something to work from.
 function ensureSeed() {
-  if (state.q === 3) return;
+  if (state.startDate) return;
   state.log = {}; state.sample = {};
   for (var i = 1; i <= 7; i++) {
     var d = addDays(currentDay, -i);
     state.log[d] = (24 + Math.floor(Math.random() * 21)) / 4;   // 6h to 11h in 15-minute steps
     state.sample[d] = true;
   }
-  state.q = 3; state.startDate = currentDay; askKey = '';
+  state.startDate = currentDay; askKey = '';
   saveLocal();
 }
 function freshClock() {
@@ -600,77 +674,47 @@ function sheet(open) {
   if (open) { buildSettings(); $('set-reset').checked = state.dayOffReset; $('sheet-done').focus(); } else $('gear').focus();
 }
 
-/* ---------- saving: this device first, then the account ---------- */
-var docRef = null, saving = false, dirty = false, timer = null, retried = false;
+/* ---------- saving ---------- */
+var persistAsked = false;
 function setSync(mode) {
-  $('sync').textContent = { loading: 'Checking for saved numbers', saving: 'Saving', cloud: 'Saved to your account',
-    local: 'Saved on this device only', none: 'This view cannot save your numbers' }[mode];
+  $('sync').textContent = { local: 'Saved on this phone', none: 'This browser cannot save your numbers',
+    recovered: 'Saved numbers could not be read. A copy was kept.' }[mode];
 }
-function loadLocal() {
-  try { var r = localStorage.getItem(LS_KEY); localOk = true; return r ? JSON.parse(r) : null; }
-  catch (e) { localOk = false; return null; }
+// Asks the browser not to clear our data when space runs low. Once per session, failures ignored.
+function askPersist() {
+  try {
+    if (!navigator.storage || !navigator.storage.persist) return;
+    var r = navigator.storage.persist();
+    if (r && r.catch) r.catch(function () {});
+  } catch (e) {}
 }
 function saveLocal() {
-  try { localStorage.setItem(LS_KEY, JSON.stringify(state)); localOk = true; } catch (e) { localOk = false; }
+  try {
+    storage.setItem(LS_KEY, JSON.stringify(state)); localOk = true;
+    if (!persistAsked) { persistAsked = true; askPersist(); }
+  } catch (e) { localOk = false; }
+}
+function saveMeta() {
+  try { storage.setItem(META_KEY, JSON.stringify(meta)); } catch (e) {}
 }
 function commit() {
   var cutoff = addDays(currentDay, -21);
   for (var k in state.log) if (k < cutoff) delete state.log[k];
   state.updatedAt = Date.now();
-  saveLocal(); render(); queueRemote();
-  if (!docRef) setSync(localOk ? 'local' : 'none');
-}
-function queueRemote() {
-  if (!docRef) return;
-  dirty = true; setSync('saving');
-  clearTimeout(timer); timer = setTimeout(flush, 800);
-}
-function flush() {
-  if (saving || !dirty || !docRef) return;
-  saving = true; dirty = false;
-  docRef.set({ json: JSON.stringify(state), updatedAt: state.updatedAt }).then(function () {
-    saving = false; retried = false;
-    if (dirty) flush(); else setSync('cloud');
-  }, function (e) {
-    saving = false;
-    if (e && e.code === 'unavailable' && !retried) {
-      retried = true; dirty = true; setTimeout(flush, 1500 + Math.random() * 1500);
-    } else { docRef = null; setSync(localOk ? 'local' : 'none'); }
-  });
-}
-function initRemote() {
-  if (!window.claude || typeof window.claude.use !== 'function') { setSync(localOk ? 'local' : 'none'); return; }
-  var done = false;
-  var giveUp = setTimeout(function () { if (!done) { done = true; setSync(localOk ? 'local' : 'none'); } }, 12000);
-  window.claude.use('db').then(function (db) {
-    if (!db) throw new Error('no db');
-    var ref = db.doc('planner/state');
-    return ref.get().then(function (snap) {
-      if (done) return;
-      done = true; clearTimeout(giveUp);
-      var remote = null;
-      if (snap && snap.exists) {
-        try { remote = normalize(JSON.parse(snap.data().json)); } catch (e) { remote = null; }
-      }
-      docRef = ref;
-      if (remote && remote.updatedAt > state.updatedAt) {
-        state = remote; askKey = ''; ensureSeed(); saveLocal(); render(); setSync('cloud');
-      } else if (state.updatedAt && (!remote || state.updatedAt > remote.updatedAt)) {
-        queueRemote();
-      } else setSync('cloud');
-    });
-  }).catch(function () {
-    if (done) return;
-    done = true; clearTimeout(giveUp); setSync(localOk ? 'local' : 'none');
-  });
+  saveLocal(); render();
+  setSync(localOk ? 'local' : 'none');
 }
 
 /* ---------- start ---------- */
 (function start() {
-  var stored = loadLocal();
-  if (stored) state = normalize(stored);
+  try { storage = localStorage; } catch (e) { storage = null; }   // even touching it can throw
+  var loaded = storage ? loadState(storage, currentDay) : { state: blank(), ok: false, recovered: false };
+  state = loaded.state; localOk = loaded.ok; recovered = loaded.recovered;
+  meta = loadMeta(storage || { getItem: function () { return null; } }, Date.now());
+  saveMeta();
   ensureSeed();
   render();
+  setSync(recovered ? 'recovered' : localOk ? 'local' : 'none');
 
   $('gear').addEventListener('click', function () { sheet(true); });
   $('sheet-done').addEventListener('click', function () { sheet(false); });
@@ -683,7 +727,6 @@ function initRemote() {
     var now = ymd(new Date());
     if (now !== currentDay) { currentDay = now; askKey = ''; render(); }
   });
-  initRemote();
 })();
 </script>
 </body>
