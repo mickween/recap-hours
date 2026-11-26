@@ -87,6 +87,7 @@ check('sanitize fills the rest', [cs.startDate, cs.dayOffReset, cs.updatedAt, 'e
 check('sanitize of junk is blank', ST.sanitize(null, T), ST.blank());
 const odd = ST.sanitize({ v: 3, settings: { cpm: true, hourly: [20], mph: '', sleep: ' ' }, log: { '2026-11-25': '', '2026-11-24': true, '2026-11-23': [5], '2026-11-22': ' ', '2026-11-21': ' 8 ' }, updatedAt: true }, T);
 check('sanitize drops non-numeric types', [odd.settings, odd.log, odd.updatedAt], [ST.blank().settings, { '2026-11-21': 8 }, 0]);
+check('sanitize pulls a future start date back to today', [ST.sanitize({ v: 3, settings: {}, log: {}, startDate: '2027-01-05' }, T).startDate, ST.sanitize({ v: 3, settings: {}, log: {}, startDate: '2026-11-20' }, T).startDate], [T, '2026-11-20']);
 
 const s1 = fakeStore({ 'recap-hours-planner': JSON.stringify(m2s) });
 check('load: reads the new key', ST.loadState(s1, T), { state: m2s, ok: true, recovered: false, migrated: false });
@@ -160,6 +161,7 @@ check('sw precache list', swFiles, ['./', './index.html', './manifest.webmanifes
 check('sw precached files exist', swFiles.filter((f) => f !== './').every(exists), true);
 check('sw handles install, activate, fetch', ['install', 'activate', 'fetch'].every((e) => sw.includes("addEventListener('" + e + "'")), true);
 check('sw refetches on install and matches without the query', [sw.includes("cache: 'reload'"), sw.includes('ignoreSearch: true')], [true, true]);
+check('sw leaves other sites\' caches alone', [sw.includes("startsWith('recap-hours-')"), /caches\.match\(/.test(sw)], [true, false]);
 new Function('self', 'caches', 'fetch', 'Request', 'location', sw); // syntax check of sw.js (not run)
 check('head links', ['<link rel="manifest" href="manifest.webmanifest">', '<link rel="apple-touch-icon" href="icons/icon-180.png">',
   '<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">', '<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">',

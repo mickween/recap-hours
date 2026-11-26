@@ -142,7 +142,7 @@ footer p{font-size:13px;color:var(--muted)}
 #bk-msg{padding:10px 16px}
 #bk-msg:empty{display:none}
 #bk-panel,#bk-confirm{display:flex;flex-direction:column;gap:10px;margin-top:12px}
-#bk-text{display:block;width:100%;border:0;border-radius:14px;background:var(--fill);color:var(--ink);font:15px/1.35 var(--font);
+#bk-text{display:block;width:100%;border:0;border-radius:14px;background:var(--fill);color:var(--ink);font:16px/1.35 var(--font);
   padding:12px;resize:vertical}
 #bk-file{max-width:100%;font:inherit;font-size:15px;color:var(--muted)}
 #bk-confirm p{font-size:15px}
@@ -392,7 +392,7 @@ function sanitize(raw, today) {
     for (k in raw.sample) if (has(raw.sample, k) && has(out.log, k)) out.sample[k] = true;
   }
   if (raw.dayOffReset === false) out.dayOffReset = false;
-  if (isDate(raw.startDate)) out.startDate = raw.startDate;
+  if (isDate(raw.startDate)) out.startDate = raw.startDate > today ? today : raw.startDate;
   else if (any) out.startDate = today;
   v = numish(raw.updatedAt) ? Number(raw.updatedAt) : 0; out.updatedAt = isFinite(v) ? v : 0;
   return out;
@@ -544,9 +544,9 @@ function setAsk(title, sub, save, alt) {
 function renderAsk(R) {
   var card = $('ask'), mode = '', day = null, anySample = false, k;
   for (k = 0; k < 7; k++) if (R.days[k].sample) anySample = true;
-  if (anySample) mode = 'samples';
+  if (needsInstallHint()) mode = 'install';
+  else if (anySample) mode = 'samples';
   else if (R.missing.length) { mode = 'log'; day = R.missing[0]; }
-  else if (needsInstallHint()) mode = 'install';
   else if (backupDue(meta, Date.now())) mode = 'backup';
   var key = mode + (day || '');
   if (!mode) { card.hidden = true; askKey = ''; return; }
@@ -568,7 +568,7 @@ function renderAsk(R) {
     $('ask-alt').onclick = function () { state.log[day] = 0; commit(); };
   } else if (mode === 'install') {
     setAsk('Add this to your Home Screen',
-      'In Safari, tap Share, then Add to Home Screen, and open it from there from now on. Safari can erase hours saved in a tab after 7 days.',
+      'In Safari, tap Share, then Add to Home Screen, and open it from there from now on. Safari can erase hours saved in a tab after 7 days, and hours set here do not move over.',
       'Got it', '');
     $('ask-save').onclick = function () { meta.hintSeen = true; saveMeta(); render(); };
   } else {
@@ -763,10 +763,12 @@ function backedUp(msg) {
   meta.lastBackupAt = Date.now(); saveMeta(); showBackupDate(); say(msg); render();
 }
 function download(text) {
-  var url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = el('a');
-  a.href = url; a.download = BACKUP_NAME; a.hidden = true;
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  try {
+    var url = URL.createObjectURL(new Blob([text], { type: 'application/json' })), a = el('a');
+    a.href = url; a.download = BACKUP_NAME; a.hidden = true;
+    document.body.appendChild(a); a.click(); a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 4000);
+  } catch (e) { say('Could not save the backup. Use Copy backup instead.'); return; }
   backedUp('Backup saved.');
 }
 function exportBackup() {
@@ -787,7 +789,7 @@ function copyBackup() {
   var text = exportText();
   function fail() {
     $('bk-panel').hidden = false; $('bk-confirm').hidden = true; pendingImport = null;
-    $('bk-text').value = text; $('bk-text').readOnly = true; $('bk-text').focus(); $('bk-text').select();
+    $('bk-text').readOnly = false; $('bk-text').value = text; $('bk-text').focus(); $('bk-text').select(); $('bk-text').setSelectionRange(0, text.length);
     say('Could not copy. Select the text below and copy it.');
   }
   try {
@@ -797,7 +799,7 @@ function copyBackup() {
 }
 function openImport() {
   $('bk-panel').hidden = false; $('bk-confirm').hidden = true; pendingImport = null;
-  $('bk-text').value = ''; $('bk-text').readOnly = false; say(''); $('bk-text').focus();
+  $('bk-text').value = ''; $('bk-text').readOnly = false; say(''); $('bk-file').focus();
 }
 function readBackup() {
   var r = parseImport($('bk-text').value, currentDay);
@@ -815,7 +817,7 @@ function replaceWithBackup() {
   ensureSeed(); commit();
   buildSettings(); $('set-reset').checked = state.dayOffReset;
   $('bk-panel').hidden = true; $('bk-confirm').hidden = true; $('bk-text').value = ''; $('bk-file').value = '';
-  say('Backup restored.');
+  say('Backup restored.'); $('bk-import').focus();
 }
 function readFile() {
   var f = $('bk-file').files && $('bk-file').files[0];
@@ -881,7 +883,7 @@ function commit() {
   $('bk-read').addEventListener('click', readBackup);
   $('bk-file').addEventListener('change', readFile);
   $('bk-replace').addEventListener('click', replaceWithBackup);
-  $('bk-cancel').addEventListener('click', function () { $('bk-confirm').hidden = true; pendingImport = null; say(''); });
+  $('bk-cancel').addEventListener('click', function () { $('bk-confirm').hidden = true; pendingImport = null; say(''); $('bk-import').focus(); });
   $('bk-text').addEventListener('input', function () { $('bk-confirm').hidden = true; pendingImport = null; });
   $('fresh').addEventListener('click', function () { sheet(false); freshClock(); });
   $('set-reset').addEventListener('change', function () { state.dayOffReset = this.checked; commit(); });

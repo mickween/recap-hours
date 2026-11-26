@@ -137,9 +137,9 @@ One column, 460 px max, in this order:
 
 1. **Header**: date in small caps, "Today", settings button.
 2. **Question card**, only when needed. One at a time:
+   - Home Screen hint: shown first, once, on an iPhone, when the app is open in a Safari tab. It comes first because hours set in a Safari tab do not move to the Home Screen app. **Got it** dismisses it.
    - "These are example hours" while any example day remains: **Set my hours** scrolls to the list, **Keep the examples** accepts them.
    - "Yesterday" (or the weekday) for the oldest unconfirmed day: two wheels, **Save**, **Day off**.
-   - Home Screen hint: shown once, on an iPhone, when the app is open in a Safari tab. **Got it** dismisses it.
    - Backup reminder: shown after 14 days without a backup. **Back up now** opens Settings, **Later** waits 14 more days.
 3. **Today's target**: the big number and the why line as a pill.
 4. **Three tiles**: Free time, Pay, Driving.
