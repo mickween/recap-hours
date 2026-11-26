@@ -139,5 +139,33 @@ check('nudge: timing', [
   ST.backupDue(mt({ firstAt: NOW - 40 * DAY, lastBackupAt: NOW - 20 * DAY }), NOW)], [false, true, false, false, true]);
 check('sync code is gone', /window\.claude|docRef|initRemote|queueRemote/.test(html), false);
 check('old seed flag is gone', /\bq\s*[:=]=?=?\s*3|state\.q\b/.test(script.replace(store, '')), false);
+// ---- hosting files (spec section 9) ----
+const path = require('path');
+const dir = path.dirname(path.resolve(process.argv[2]));
+const read = (f) => fs.readFileSync(path.join(dir, f));
+const exists = (f) => fs.existsSync(path.join(dir, f));
+const man = JSON.parse(read('manifest.webmanifest'));
+check('manifest basics', [man.name, man.short_name, man.start_url, man.scope, man.display, man.background_color, man.theme_color],
+  ['Recap Hours Planner', 'Recap Hours', './', './', 'standalone', '#f2f2f7', '#f2f2f7']);
+check('manifest icons', man.icons.map((i) => [i.src, i.sizes, i.type]),
+  [['icons/icon-180.png', '180x180', 'image/png'], ['icons/icon-512.png', '512x512', 'image/png']]);
+for (const [f, n] of [['icons/icon-180.png', 180], ['icons/icon-512.png', 512]]) {
+  const b = read(f);
+  check('png size: ' + f, [b.toString('latin1', 1, 4), b.readUInt32BE(16), b.readUInt32BE(20)], ['PNG', n, n]);
+}
+const sw = read('sw.js').toString();
+check('sw cache name is versioned', /const CACHE = 'recap-hours-v\d+';/.test(sw), true);
+const swFiles = JSON.parse(sw.match(/const FILES = (\[[^\]]*\]);/)[1].replace(/'/g, '"'));
+check('sw precache list', swFiles, ['./', './index.html', './manifest.webmanifest', './icons/icon-180.png', './icons/icon-512.png']);
+check('sw precached files exist', swFiles.filter((f) => f !== './').every(exists), true);
+check('sw handles install, activate, fetch', ['install', 'activate', 'fetch'].every((e) => sw.includes("addEventListener('" + e + "'")), true);
+check('sw refetches on install and matches without the query', [sw.includes("cache: 'reload'"), sw.includes('ignoreSearch: true')], [true, true]);
+new Function('self', 'caches', 'fetch', 'Request', 'location', sw); // syntax check of sw.js (not run)
+check('head links', ['<link rel="manifest" href="manifest.webmanifest">', '<link rel="apple-touch-icon" href="icons/icon-180.png">',
+  '<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">', '<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">',
+  '<meta name="apple-mobile-web-app-capable" content="yes">', '<meta name="apple-mobile-web-app-title" content="Recap Hours">'].filter((t) => !html.includes(t)), []);
+check('service worker is registered with a relative path', html.includes("navigator.serviceWorker.register('./sw.js')"), true);
+check('one script element', html.split('<script').length - 1, 1);
+check('no absolute paths', [/(href|src)="\//.test(html), /"(src|start_url|scope)":\s*"\//.test(read('manifest.webmanifest').toString()), swFiles.some((f) => f[0] === '/')], [false, false, false]);
 console.log(fail ? fail + ' FAILED' : 'all passed');
 process.exit(fail ? 1 : 0);

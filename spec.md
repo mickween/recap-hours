@@ -2,8 +2,8 @@
 
 A one-page phone app for a solo truck driver running recaps. It turns the last 7 days of on-duty hours into one number, today's target, plus the pay and free time that go with it.
 
-- **Reference build:** `index.html` in this folder. It is a working single file and matches this spec except for sections 8 and 9, which describe what to add for free hosting on GitHub Pages.
-- **Tests:** `core.test.js` runs the math in section 5 against `index.html` (`node core.test.js index.html`).
+- **The build:** `index.html` in this folder, a single file that implements this whole spec, with `manifest.webmanifest`, `sw.js` and `icons/` beside it for installing and offline use (section 9).
+- **Tests:** `core.test.js` checks the math in section 5, the storage rules in section 8 and the hosting files in section 9 (`node core.test.js index.html`).
 
 ## 1. Goal
 
@@ -139,6 +139,8 @@ One column, 460 px max, in this order:
 2. **Question card**, only when needed. One at a time:
    - "These are example hours" while any example day remains: **Set my hours** scrolls to the list, **Keep the examples** accepts them.
    - "Yesterday" (or the weekday) for the oldest unconfirmed day: two wheels, **Save**, **Day off**.
+   - Home Screen hint: shown once, on an iPhone, when the app is open in a Safari tab. **Got it** dismisses it.
+   - Backup reminder: shown after 14 days without a backup. **Back up now** opens Settings, **Later** waits 14 more days.
 3. **Today's target**: the big number and the why line as a pill.
 4. **Three tiles**: Free time, Pay, Driving.
 5. **70-hour clock**: bar of used hours plus today's target, hours left, what comes back at midnight.
@@ -147,7 +149,7 @@ One column, 460 px max, in this order:
 8. **Last 7 days**: oldest at the top, yesterday at the bottom, each row "Wed, Nov 25" with two wheels. Changes save at once.
 9. **Footer**: save status, "For planning only. Your ELD is the legal record."
 
-Settings is a bottom sheet with three groups: Pay, Your day, 70-hour clock (the day-off switch and "I just finished a 34-hour reset").
+Settings is a bottom sheet with four groups: Pay, Your day, 70-hour clock (the day-off switch and "I just finished a 34-hour reset"), and Backup (last backup date, Export, Copy, Import).
 
 ## 7. Design and motion
 
@@ -193,6 +195,7 @@ One JSON object:
 3. **Backup the driver controls**, in Settings:
    - **Export**: download `recap-hours-backup.json` and also offer Copy.
    - **Import**: pick a file or paste; validate, then replace after an in-page confirm.
+4. **Older key and meta key**: the old key `recap-planner-v1` is read once and migrated. `recap-hours-planner-meta` holds the last backup date and dismissed hints; it is not part of a backup.
 
 ### 8.3 Things that can lose data, and the guard for each
 
@@ -204,8 +207,6 @@ One JSON object:
 | Storage is tied to the address | Never change the repo name, username or domain without exporting first. |
 | All of one user's project sites share the `username.github.io` origin | Use the unique storage key above. |
 | New phone | Export on the old phone, import on the new one. |
-
-Remove the `window.claude` sync code from the reference build; it only works inside Claude.
 
 ### 8.4 Later, optional
 

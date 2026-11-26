@@ -3,6 +3,14 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<meta name="theme-color" content="#f2f2f7" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#000000" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Recap Hours">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
 <title>Recap Hours Planner</title>
 <style>
 /* Layout idea: one quiet column in the iOS system style. One big number answers "how long do I work today",
@@ -882,6 +890,9 @@ function commit() {
     var now = ymd(new Date());
     if (now !== currentDay) { currentDay = now; askKey = ''; render(); }
   });
+  if ('serviceWorker' in navigator && (location.protocol === 'https:' || location.hostname === 'localhost')) {
+    navigator.serviceWorker.register('./sw.js').catch(function () {});
+  }
 })();
 </script>
 </body>
